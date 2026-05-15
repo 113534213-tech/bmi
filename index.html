@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BMI 健康管家 - 雲端冒險版</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans TC', sans-serif;
+            background: #1a1a2e;
+            min-height: 100vh;
+            scroll-behavior: smooth;
+            transition: background 1s ease;
+        }
+
+        .glass-card {
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(20px);
+            border-radius: 32px;
+            box-shadow: 0 20px 50px rgba(0,0,0,0.3);
+        }
+
+        .history-container {
+            background: rgba(15, 23, 42, 0.9);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 32px;
+            box-shadow: 0 15px 30px rgba(0,0,0,0.5);
+        }
+
+        .indicator-bar {
+            height: 16px;
+            border-radius: 8px;
+            background: #e2e8f0;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .indicator-progress {
+            height: 100%;
+            width: 0%;
+            transition: all 1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        .recipe-card {
+            border-left: 6px solid;
+            transition: all 0.3s ease;
+            cursor: pointer;
+        }
+        
+        .recipe-card:hover {
+            transform: translateX(8px);
+            background-color: #f8fafc;
+        }
+
+        .recipe-detail {
+            max-height: 0;
+            overflow: hidden;
+            transition: max-height 0.4s ease-in-out;
+        }
+
+        .recipe-card.active .recipe-detail {
+            max-height: 400px;
+            margin-top: 12px;
+        }
+
+        @keyframes pulse-glow {
+            0% { box-shadow: 0 0 0px rgba(0,0,0,0); }
+            50% { box-shadow: 0 0 20px var(--glow-color); }
+            100% { box-shadow: 0 0 0px rgba(0,0,0,0); }
+        }
+
+        .class-glow {
+            animation: pulse-glow 2s infinite;
+        }
+
+        .rarity-ssr { color: #f59e0b; font-weight: 900; }
+        .rarity-sr { color: #a855f7; font-weight: 800; }
+        .rarity-r { color: #3b82f6; font-weight: 700; }
+
+        .history-item:active {
+            transform: scale(0.98);
+        }
+
+        #loading-overlay {
+            background: rgba(26, 26, 46, 0.8);
+            backdrop-filter: blur(5px);
+        }
+    </style>
+</head>
+<body class="py-12 px-4 flex flex-col items-center">
+
+    <!-- 用戶登入資訊 -->
+    <div id="user-profile" class="hidden mb-6 w-full max-w-md flex items-center justify-between p-4 bg-white/10 rounded-2xl border border-white/20 text-white">
+        <div class="flex items-center gap-3">
+            <img id="user-avatar" src="" class="w-10 h-10 rounded-full border-2 border-indigo-400">
+            <div>
+                <div id="user-name" class="text-sm font-black">冒險者</div>
+                <div class="text-[10px] opacity-60 uppercase tracking-tighter">已連結雲端靈魂</div>
+            </div>
+        </div>
+        <button onclick="handleLogout()" class="text-[10px] bg-red-500/20 hover:bg-red-500/40 px-3 py-1 rounded-full border border-red-500/50 transition">登出</button>
+    </div>
+
+    <!-- 主要應用 -->
+    <div id="main-app" class="glass-card w-full max-w-md p-8 mb-8 text-gray-800 border border-white/20 relative overflow-hidden">
+        <div id="status-emoji" class="text-6xl text-center mb-4 transition-transform duration-500 hover:scale-110">🛡️</div>
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-black mb-1 text-gray-900 tracking-tighter">冒險者職業鑑定</h1>
+            <p id="funny-motto" class="text-gray-500 text-sm font-medium">存取雲端數據，續寫英雄傳說</p>
+        </div>
+
+        <div class="space-y-6">
+            <div class="grid grid-cols-2 gap-4">
+                <div>
+                    <label class="block text-[10px] font-black text-gray-400 mb-1 uppercase tracking-widest text-center">體重 (kg)</label>
+                    <input type="number" id="weight" placeholder="70" class="w-full px-4 py-4 bg-gray-100 border-none rounded-2xl focus:ring-2 focus:ring-indigo-400 text-center text-xl font-bold shadow-inner">
+                </div>
+                <div>
+                    <label class="block text-[10px] font-black text-gray-400 mb-1 uppercase tracking-widest text-center">身高 (cm)</label>
+                    <input type="number" id="height" placeholder="175" class="w-full px-4 py-4 bg-gray-100 border-none rounded-2xl focus:ring-2 focus:ring-indigo-400 text-center text-xl font-bold shadow-inner">
+                </div>
+            </div>
+
+            <div id="result-container" class="hidden mt-4 space-y-6 animate-in fade-in zoom-in duration-700">
+                <div id="class-card" class="p-6 bg-white rounded-3xl border-4 text-center relative overflow-hidden">
+                    <div class="text-[10px] text-gray-400 mb-1 font-bold tracking-widest uppercase">鑑定報告</div>
+                    <div id="bmi-class" class="text-3xl font-black mb-1">未覺醒</div>
+                    <div id="bmi-value" class="text-5xl font-black mb-2 leading-tight">0.0</div>
+                    <div id="class-desc" class="text-xs font-bold text-gray-400 mb-4 px-4"></div>
+                    <div class="indicator-bar mb-4 mx-4"><div id="progress-bar" class="indicator-progress"></div></div>
+                    <p id="roast-text" class="text-xs text-gray-600 font-bold bg-gray-50 p-4 rounded-2xl italic mx-2"></p>
+                </div>
+                <div id="recipe-container" class="space-y-3"></div>
+            </div>
+
+            <button id="calc-btn" onclick="handleAction()" class="w-full bg-gray-900 text-white font-black py-5 rounded-2xl transition duration-300 shadow-xl hover:shadow-2xl transform active:scale-95 text-lg uppercase tracking-widest">
+                開始鑑定 / 同步雲端
+            </button>
+        </div>
+    </div>
+
+    <!-- 歷史紀錄 -->
+    <div class="history-container w-full max-w-md p-8 border border-white/10">
+        <h2 class="text-xl font-black text-white mb-6 flex items-center gap-3">
+            <span class="bg-indigo-500 p-2 rounded-lg">📜</span> 雲端英雄榜
+        </h2>
+        <div id="history-list" class="space-y-4 max-h-80 overflow-y-auto pr-2 no-scrollbar">
+            <div class="text-center py-8 text-gray-500 text-sm font-bold">登入後即可查看往日榮耀...</div>
+        </div>
+    </div>
+
+    <!-- 載入動畫遮罩 -->
+    <div id="loading-overlay" class="fixed inset-0 z-50 flex items-center justify-center hidden">
+        <div class="text-white font-black animate-pulse flex flex-col items-center gap-4">
+            <div class="w-12 h-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin"></div>
+            <span>正在聯繫冒險者公會...</span>
+        </div>
+    </div>
+
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInWithPopup, GoogleAuthProvider, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, addDoc, query, onSnapshot, serverTimestamp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Firebase Config
+        const firebaseConfig = {
+            apiKey: "AIzaSyBu4NP31LH1UKpp_VyowxVD19AjXNqbwGE",
+            authDomain: "bmisys-3b25a.firebaseapp.com",
+            projectId: "bmisys-3b25a",
+            storageBucket: "bmisys-3b25a.firebasestorage.app",
+            messagingSenderId: "188956739351",
+            appId: "1:188956739351:web:538feab91e2dd9ade91952"
+        };
+
+        // Initialize
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const provider = new GoogleAuthProvider();
+        const appId = "bmisys-rpg-v1"; // 固定 App ID 避免路徑衝突
+
+        let currentUser = null;
+        let unsubscribeHistory = null;
+
+        const classDatabase = {
+            underweight: { name: "暗影刺客 Shadow Assassin", emoji: "🗡️", color: "#60a5fa", bg: "linear-gradient(135deg, #1e3a8a, #3b82f6)", glow: "rgba(96, 165, 250, 0.5)", desc: "屬性：極高閃避、低生命。你需要攝取暗影能量來強化你的存在感。", roasts: ["你的影子都比你還重。"], recipes: { breakfast: [{ dish: "能量核心起司蛋吐司", rarity: "SSR", steps: ["兩片厚吐司注入奶油。", "三顆雞蛋與雙倍起司融合。"] }] } },
+            normal: { name: "聖光騎士 Holy Knight", emoji: "🛡️", color: "#10b981", bg: "linear-gradient(135deg, #064e3b, #10b981)", glow: "rgba(16, 185, 129, 0.5)", desc: "屬性：全能平衡、完美神格。你正處於人類巔峰的黃金比例。", roasts: ["你的數值精準得令人害怕。"], recipes: { breakfast: [{ dish: "酪梨水煮蛋平衡餐", rarity: "SR", steps: ["森林奶油切片。", "聖光蛋液低溫凝結。"] }] } },
+            overweight: { name: "龍裔狂戰士 Berserker", emoji: "🪓", color: "#f59e0b", bg: "linear-gradient(135deg, #78350f, #f59e0b)", glow: "rgba(245, 158, 11, 0.5)", desc: "屬性：高血量、高破壞力。你需要控制怒氣(食慾)。", roasts: ["你的盔甲(脂肪)似乎有點緊。"], recipes: { breakfast: [{ dish: "強效代謝黑咖啡", rarity: "SSR", steps: ["啟動晨間脂肪燃燒爐。"] }] } },
+            obese: { name: "重裝泰坦 Heavy Titan", emoji: "🌋", color: "#ef4444", bg: "linear-gradient(135deg, #7f1d1d, #ef4444)", glow: "rgba(239, 68, 68, 0.5)", desc: "屬性：極限防禦、大地親和。你的存在讓大陸板塊都在顫抖。", roasts: ["大地在為你的腳步哭泣。"], recipes: { breakfast: [{ dish: "無糖黑豆漿+蒸地瓜", rarity: "SR", steps: ["穩定能量輸出。"] }] } }
+        };
+
+        // 監聽登入狀態
+        onAuthStateChanged(auth, (user) => {
+            currentUser = user;
+            const profile = document.getElementById('user-profile');
+            const historyList = document.getElementById('history-list');
+            
+            if (user) {
+                profile.classList.remove('hidden');
+                document.getElementById('user-avatar').src = user.photoURL;
+                document.getElementById('user-name').innerText = user.displayName;
+                document.getElementById('calc-btn').innerText = "開始職業鑑定";
+                fetchHistory();
+            } else {
+                profile.classList.add('hidden');
+                document.getElementById('calc-btn').innerText = "Google 登入並鑑定";
+                historyList.innerHTML = `<div class="text-center py-8 text-gray-500 text-sm font-bold">登入後即可查看往日榮耀...</div>`;
+                if (unsubscribeHistory) unsubscribeHistory();
+            }
+        });
+
+        // 統一行為控制：登入或計算
+        window.handleAction = async () => {
+            if (!currentUser) {
+                try {
+                    showLoading(true);
+                    await signInWithPopup(auth, provider);
+                } catch (error) {
+                    console.error("Auth Error", error);
+                } finally {
+                    showLoading(false);
+                }
+            } else {
+                performCalculation();
+            }
+        };
+
+        // 計算 BMI 並存檔
+        async function performCalculation() {
+            const h = parseFloat(document.getElementById('height').value);
+            const w = parseFloat(document.getElementById('weight').value);
+            if (!h || !w) { alert("請輸入數值！"); return; }
+
+            const bmi = (w / ((h/100)*(h/100))).toFixed(1);
+            let key = bmi < 18.5 ? 'underweight' : bmi < 24 ? 'normal' : bmi < 27 ? 'overweight' : 'obese';
+            const classData = classDatabase[key];
+
+            updateUI(bmi, classData);
+
+            // 存入 Firestore (符合 Rule 1 路徑)
+            try {
+                await addDoc(collection(db, 'artifacts', appId, 'users', currentUser.uid, 'bmi_history'), {
+                    height: h,
+                    weight: w,
+                    bmi: bmi,
+                    className: classData.name.split(' ')[0],
+                    color: classData.color,
+                    timestamp: serverTimestamp()
+                });
+            } catch (e) {
+                console.error("Firestore Save Error", e);
+            }
+        }
+
+        // 獲取歷史紀錄
+        function fetchHistory() {
+            if (!currentUser) return;
+            const q = query(collection(db, 'artifacts', appId, 'users', currentUser.uid, 'bmi_history'));
+            
+            unsubscribeHistory = onSnapshot(q, (snapshot) => {
+                const history = [];
+                snapshot.forEach(doc => history.push(doc.data()));
+                // 依時間排序 (JavaScript 處理)
+                history.sort((a, b) => (b.timestamp?.seconds || 0) - (a.timestamp?.seconds || 0));
+                renderHistory(history);
+            }, (error) => console.error("Snapshot Error", error));
+        }
+
+        function renderHistory(data) {
+            const list = document.getElementById('history-list');
+            if (data.length === 0) {
+                list.innerHTML = `<div class="text-center py-8 text-gray-500 text-sm font-bold">尚無冒險紀錄</div>`;
+                return;
+            }
+            list.innerHTML = data.map(r => `
+                <div onclick="previewRecord(${r.height}, ${r.weight})" class="history-item flex items-center justify-between p-4 bg-gray-800/80 text-white rounded-2xl border border-white/5 hover:bg-gray-700 cursor-pointer transition">
+                    <div>
+                        <div class="text-[9px] opacity-40 uppercase">${r.timestamp?.toDate().toLocaleString() || '同步中...'}</div>
+                        <div class="flex items-center gap-3">
+                            <span class="font-black text-xl text-indigo-300">${r.bmi}</span>
+                            <span class="text-[10px] font-bold px-2 py-0.5 rounded" style="background: ${r.color}">${r.className}</span>
+                        </div>
+                    </div>
+                    <div class="text-[10px] font-bold text-gray-400">${r.weight}kg / ${r.height}cm</div>
+                </div>
+            `).join('');
+        }
+
+        window.previewRecord = (h, w) => {
+            document.getElementById('height').value = h;
+            document.getElementById('weight').value = w;
+            const bmi = (w / ((h/100)*(h/100))).toFixed(1);
+            let key = bmi < 18.5 ? 'underweight' : bmi < 24 ? 'normal' : bmi < 27 ? 'overweight' : 'obese';
+            updateUI(bmi, classDatabase[key]);
+            document.getElementById('main-app').scrollIntoView({ behavior: 'smooth' });
+        };
+
+        function updateUI(bmi, data) {
+            document.body.style.background = data.bg;
+            document.getElementById('result-container').classList.remove('hidden');
+            document.getElementById('status-emoji').innerText = data.emoji;
+            document.getElementById('bmi-class').innerText = data.name;
+            document.getElementById('bmi-class').style.color = data.color;
+            document.getElementById('bmi-value').innerText = bmi;
+            document.getElementById('bmi-value').style.color = data.color;
+            document.getElementById('class-desc').innerText = data.desc;
+            document.getElementById('roast-text').innerText = data.roasts[0];
+            const bar = document.getElementById('progress-bar');
+            bar.style.width = Math.min(100, (bmi/35)*100) + "%";
+            bar.style.backgroundColor = data.color;
+            
+            const card = document.getElementById('class-card');
+            card.style.borderColor = data.color;
+            card.style.setProperty('--glow-color', data.glow);
+            card.className = "p-6 bg-white rounded-3xl border-4 text-center relative overflow-hidden class-glow";
+
+            // 簡化顯示範例補給
+            document.getElementById('recipe-container').innerHTML = `
+                <div class="recipe-card p-4 bg-white rounded-2xl shadow-md border-l-8 active" style="border-left-color: ${data.color}">
+                    <div class="font-black text-gray-800 text-sm">${data.recipes.breakfast[0].dish}</div>
+                    <div class="text-[11px] text-gray-500 mt-2">${data.recipes.breakfast[0].steps.join(' ')}</div>
+                </div>
+            `;
+        }
+
+        window.handleLogout = () => signOut(auth);
+        function showLoading(show) { document.getElementById('loading-overlay').classList.toggle('hidden', !show); }
+    </script>
+</body>
+</html>
